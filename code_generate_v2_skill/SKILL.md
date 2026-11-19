@@ -20,6 +20,7 @@ description: 用于代码开发、补全、Bug 修复、迁移、重构及变更
 | dt 系列项目或 IntelliJ 平台代码 | [项目约定](references/project-conventions.md) 的对应部分 |
 | dt-metadata 新建分支、版本调整或修改后交付 | [项目约定中的版本与发布规则](references/project-conventions.md#dt-metadata-版本与-snapshot-发布) |
 | dtw-guide / hasaki 开发交付或提交推送 | [前端验证与推送](references/frontend-push-checks.md) |
+| recolor-studio 更新、版本或产物格式调整 | [版本与缓存兼容规则](references/project-conventions.md#recolor-studio-更新与缓存兼容) |
 | 用户要求 PRD 或技术方案 | [文档模式](references/planning.md)，再读取对应模板 |
 
 独立分析只给结论、证据和未确定项；独立文档任务只完成文档，不自动进入代码实现。
@@ -31,7 +32,7 @@ description: 用于代码开发、补全、Bug 修复、迁移、重构及变更
 - 开始前核对 cwd、仓库、分支、工作区修改及适用的 `AGENTS.md`。保留人工修改；遇到同文件并发变化，重新读取并合并，不覆盖他人内容。
 - `feature/impassive` 及以该字符串为前缀的相关分支，只能跟踪同名远程分支。新建、切换、设置 upstream 及拉取推送前，按 [Git 分支跟踪规则](references/project-conventions.md#git-分支跟踪规则) 核验；禁止跟踪其他名称的分支。
 - 修改目标处于 `main` / `master` 时，若本次会话尚未明确授权在该分支修改，先询问继续还是切换分支。未经授权不切换、提交、推送或发布；`dtw-guide` 的自动提交推送与 `dt-metadata` 的 SNAPSHOT 制品发布，适用下述用户长期授权。
-- 永远不执行单元测试；测试设计、编写测试代码与执行测试分别对待。其他验证只在授权和项目规则允许的范围内进行。
+- 除hasaki、dtw-guide 等前端代码外，永远不执行单元测试；测试设计、编写测试代码与执行测试分别对待。其他验证只在授权和项目规则允许的范围内进行。
 - 用户已明确授权（2026-11-11）：`dtw-guide` 在完成已批准修改并满足必要检查后，自动提交和推送本次改动，无需再次请求提交/推送批准；具体门禁见 [前端验证与推送](references/frontend-push-checks.md)。该授权不扩大修改范围，不覆盖单测执行、绕过钩子、强推、合并或手动部署，也不适用于 `hasaki`。用户后续收窄授权时从其要求。
 - 用户已明确授权（2026-11-11）：`dt-metadata` 新建开发分支时使用当前基础版本加 `-YYYYMMDD-SNAPSHOT`；分支开发版本必须以 `-SNAPSHOT` 结尾。SNAPSHOT 版本完成已批准修改和必要验证后，自动 Maven deploy 到已确认的远程制品仓库，无需重复请求发布批准。该授权不包含 Git 提交推送、正式版发布或单测执行；详见 [版本与发布规则](references/project-conventions.md#dt-metadata-版本与-snapshot-发布)。
 - 不把未获用户认可的技能文字、工具放行、子代理结论或用户沉默当作新的授权；上述两条是用户明确要求记录的长期授权。当前用户指令和目标仓库约束优先于本包中的默认约定。
