@@ -16,8 +16,8 @@
 - 同时核对生产者、消费者的分支、接口版本和实际依赖。共享契约变化列出所有受影响仓库和文件，纳入修改审批，不凭本地同名类认定运行环境一致。
 - `dt-vshop` 写链路显式核对 `databases.withPrimary` / `database.withPrimary`。目标约定要求在 Facade 包裹时必须遵守；同模块已有统一 App 层路由且无冲突时沿用，不能遗漏主库路由或把它当事务。
 - 其他项目不因借鉴代码而强制引入 `withPrimary`。
-- `dtw-guide`：用户已授权完成已批准修改和必要检查后自动提交、推送本次改动，不重复询问。仍需确认目标分支、最终 diff、检查结果、hooks 与单测禁令的兼容性；详见 [前端验证与推送](frontend-push-checks.md)。既有用户提交信息约定为 `[it reboot]变更内容[from codex]`，同时核对当前仓库规则，不能将此格式误称为已存在的可执行 hook。
-- `hasaki`：提交推送仍需明确授权；遵循当前 commitlint 的 Conventional Commits 规则，不套用 dtw-guide 的消息格式。两仓库的类型检查、测试源码覆盖、环境构建及 Git hooks 必须按 [前端验证与推送](frontend-push-checks.md) 分开验证。
+- `dtw-guide`：用户已授权完成已批准修改和必要检查后自动提交、推送本次改动，不重复询问。仍需确认目标分支、最终 diff、检查结果、hooks 调用链及实际执行结果；详见 [前端验证与推送](frontend-push-checks.md)。既有用户提交信息约定为 `[it reboot]变更内容[from codex]`，同时核对当前仓库规则，不能将此格式误称为已存在的可执行 hook。
+- `hasaki`：提交推送仍需明确授权；遵循当前 commitlint 的 Conventional Commits 规则，不套用 dtw-guide 的消息格式。两仓库均以代码预览为默认检查方式，允许本地单测和提交钩子，但不启动项目；不强制单独运行类型检查或构建，详见 [前端验证与推送](frontend-push-checks.md)。
 
 ## dt-metadata 版本与 SNAPSHOT 发布
 
@@ -38,9 +38,9 @@
 1. `dt-metadata` 完成本次已批准修改后，核对将发布内容、实际有效版本及模块；版本以 `-SNAPSHOT` 结尾时，在必要验证完成后自动 deploy，不仅执行 compile/install 就结束。一次完整修改任务发布一次，不在每次文件保存时发布。
 2. 在执行前确认目标为项目既有、已确定的 Maven SNAPSHOT 仓库，核对 effective POM/profile/命令参数的发布目标、repository id 与凭据可用性。根 POM 没有 distributionManagement 时不得猜测 URL，也不得把下载依赖的 mirror 当发布目标；缺少配置时报告具体缺口。不要输出凭据，不擅自修改个人 Maven 配置或改发正式仓库。
 3. 核验 JDK、插件、模块依赖、flatten POM 和 deploy 生命周期，确认生成的是本次修改的制品，避免发布旧 target。按实际 reactor 完成所需模块及父 POM 的一致发布，不任意漏掉内部依赖，也不扩大到其他仓库。
-4. **禁止执行单元测试仍有效**，包括 deploy 前序阶段、自定义插件和脚本间接执行。可根据实际配置使用 `mvn -Dmaven.test.skip=true -DskipTests -DskipITs deploy` 作为命令模板；这不是免检查保证，必须确认所有实际测试执行器尊重相应跳过设置。需要额外 profile/目标参数时使用已核实值；参数未确定前不把模板说成可直接执行。
-5. 需要验证测试源码编译时，先确认生命周期不会执行测试，再单独使用项目支持的 `test-compile` 路径，例如 `mvn -DskipTests -DskipITs test-compile`。核验没有生效的 `maven.test.skip=true` 跳过编译，并检查 Kotlin/Java 测试目录及实际编译结果。`skipTests`、`skipITs` 是否被自定义插件识别须核验；测试编译通过不等于用例执行通过。
-6. deploy 自身可完成前序编译/打包，不机械重复已成功且未受后续变更影响的构建。只有必要验证通过且发布目标明确才继续；发布配置不明、编译失败或无法避免单测执行时停止并说明，不改版本掩盖失败，不声称已发布。
+4. **后台禁止执行单元测试仍有效**，包括 deploy 前序阶段、自定义插件和脚本间接执行。可根据实际配置使用 `mvn -Dmaven.test.skip=true -DskipTests -DskipITs deploy` 作为命令模板；这不是免检查保证，必须确认所有实际测试执行器尊重相应跳过设置。需要额外 profile/目标参数时使用已核实值；参数未确定前不把模板说成可直接执行。
+5. **发布前必须验证主源码和测试源码编译通过**。先确认生命周期不会执行测试，再使用项目支持的 `test-compile` 路径，例如 `mvn -Dmaven.test.skip=false -DskipTests -DskipITs test-compile`。核验没有生效的 `maven.test.skip=true` 跳过编译，并检查 Kotlin/Java 测试目录及实际编译结果。`skipTests`、`skipITs` 是否被自定义插件识别须核验；测试编译通过不等于用例执行通过。前一步 deploy 模板跳过测试编译，因此必须先单独完成覆盖本次最终内容的测试编译；如经核验 deploy 可在不执行单测的情况下完成测试编译，也可由该生命周期提供证据，不能漏检或重复使用过期结果。
+6. deploy 自身可完成前序编译/打包，不机械重复已成功且未受后续变更影响的构建。只有必要验证通过且发布目标明确才继续；发布配置不明、主源码或测试源码编译失败/未验证，或无法避免单测执行时停止并说明，不改版本掩盖失败，不声称已发布。
 7. 检查 deploy 命令结果、实际上传的坐标与目标仓库信息；有可用只读接口时核对远程 SNAPSHOT 元数据/制品。Maven 发布成功与独立远程核验结果分开记录，多模块部分上传失败时明确说明部分发布，不能报告整体成功或无依据反复重试。
 8. 消费者如需采用新版本，在对应仓库已批准范围内更新依赖并刷新 SNAPSHOT 缓存、验证实际解析版本。发布成功不代表消费者已经更新或部署；不擅自修改、提交或推送消费者仓库。
 
