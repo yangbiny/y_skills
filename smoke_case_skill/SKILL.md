@@ -1,6 +1,6 @@
 ---
 name: smoke-case-skill
-description: 根据接口文档、Swagger/OpenAPI、curl、接口列表或自然语言业务流程，生成自动化冒烟测试工具可直接使用的环境 JSON、用例 JSON 和执行请求 JSON。适用于需要创建接口冒烟用例、自动化测试案例、主流程回归用例、步骤链路断言和变量提取配置的场景。
+description: 根据接口文档、OpenAPI、curl 或业务流程生成冒烟测试工具的 envJson、caseJson、runJson，支持步骤断言与变量提取。目标为 Loom Flow、seed 或 /api/publish 时使用 generate-loom-flow-json。
 ---
 
 # Smoke Case Skill
