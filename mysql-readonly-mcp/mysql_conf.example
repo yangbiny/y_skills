@@ -19,3 +19,16 @@ database =
 [tls.prod]
 enabled = true
 ca_file =
+
+# 可选。新增测试库时复制下面两节，把两处 orders 换成同一别名。
+# 新增线上库时，两处 test 都改为 prod。原有默认库无需修改。
+[mysql.test.orders]
+host =
+port = 3306
+user =
+password =
+database =
+
+[tls.test.orders]
+enabled = true
+ca_file =

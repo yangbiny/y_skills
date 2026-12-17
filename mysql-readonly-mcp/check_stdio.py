@@ -55,6 +55,10 @@ try:
                 or environment.get('default') != 'test'
                 or 'environment' in schema.get('required', [])):
             raise RuntimeError('Unexpected environment contract')
+        profile = schema.get('properties', {}).get('profile', {})
+        if (profile.get('type') != 'string' or profile.get('default') != 'default'
+                or 'profile' in schema.get('required', [])):
+            raise RuntimeError('Unexpected profile contract')
         if tool.get('annotations', {}).get('readOnlyHint') is not True:
             raise RuntimeError('Missing read-only annotation')
     process.stdin.close()
@@ -62,7 +66,8 @@ try:
         raise RuntimeError('Nonzero exit on stdin EOF')
     if process.stderr.read():
         raise RuntimeError('Unexpected stderr output')
-    print('PASS: initialize, three read-only tools, environment test/prod with test default, clean stdin EOF exit; no database calls.')
+    print('PASS: initialize, three read-only tools, environment=test/prod (test), '
+          'profile=default, clean stdin EOF exit, no database calls.')
 finally:
     selector.close()
     if process.poll() is None:

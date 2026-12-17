@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import os
+import re
 import socket
 import ssl
 import stat
@@ -25,6 +26,8 @@ from mcp.types import ToolAnnotations
 from sqlglot import exp
 
 CONFIG = Path('/Users/knowreason/y_skills/.mysql_conf')
+PROFILE = r'[A-Za-z0-9_-]{1,64}'
+SECTION = re.compile(rf'(?:mysql|tls)\.(?:test|prod)(?:\.(?!default$){PROFILE})?')
 MAX_ROWS = 500
 # Leave room for the MCP envelope; tools return text once, not duplicated JSON.
 RESULT_BYTES = 1024 * 1024 - 16384
@@ -48,9 +51,13 @@ class Rejected(Exception):
     """A fixed, credential-free message safe to expose to the model."""
 
 
-def read_config(environment: str = 'test') -> dict:
+def read_config(environment: str = 'test', profile: str = 'default') -> dict:
     if environment not in ('test', 'prod'):
         raise Rejected('ENVIRONMENT_INVALID: environment 仅允许 test 或 prod。')
+    if not isinstance(profile, str) or not re.fullmatch(PROFILE, profile):
+        raise Rejected('PROFILE_INVALID: 库别名仅允许 1 到 64 个英文字母、数字、下划线或短横线。')
+    # Keep the original section names for clients that omit profile.
+    target = environment if profile == 'default' else f'{environment}.{profile}'
     try:
         fd = os.open(CONFIG, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, 'r', encoding='utf-8') as stream:
@@ -63,11 +70,13 @@ def read_config(environment: str = 'test') -> dict:
         sections = set(parser.sections())
         if sections == {'mysql', 'tls'}:
             raise Rejected('CONFIG_ENVIRONMENT_REQUIRED: 旧配置未标明环境，请由用户将节名改为 mysql.test/tls.test 或 mysql.prod/tls.prod；不自动认定为测试库。')
-        if sections - {'mysql.test', 'tls.test', 'mysql.prod', 'tls.prod'} or parser.defaults():
+        if parser.defaults() or any(not SECTION.fullmatch(name) for name in sections):
             raise ValueError('sections')
-        if not {f'mysql.{environment}', f'tls.{environment}'} <= sections:
+        if not {f'mysql.{target}', f'tls.{target}'} <= sections:
+            if profile != 'default':
+                raise Rejected('CONFIG_PROFILE_MISSING: 所选环境缺少该库的 mysql 或 tls 配置，不回退其他库。')
             raise Rejected('CONFIG_ENVIRONMENT_MISSING: 所选环境缺少 mysql 或 tls 配置；不回退其他环境。')
-        mysql = parser[f'mysql.{environment}']
+        mysql = parser[f'mysql.{target}']
         if set(mysql) - {'host', 'port', 'user', 'password', 'database'}:
             raise ValueError('unknown key')
         options = {key: mysql[key] for key in ('host', 'user', 'password', 'database')}
@@ -78,7 +87,7 @@ def read_config(environment: str = 'test') -> dict:
             raise ValueError('port')
         if options['database'].lower() in SYSTEM_DATABASES:
             raise ValueError('system database')
-        tls = parser[f'tls.{environment}']
+        tls = parser[f'tls.{target}']
         if set(tls) - {'enabled', 'ca_file'}:
             raise ValueError('unknown TLS key')
         enabled = tls.getboolean('enabled', True)
@@ -191,7 +200,8 @@ def read_rows(cursor, cap: int) -> tuple[dict, bool]:
     return result, exhausted
 
 
-def execute_tool(operation: str, argument: str | None = None, environment: str = 'test') -> str:
+def execute_tool(operation: str, argument: str | None = None, environment: str = 'test',
+                 profile: str = 'default') -> str:
     if not SLOTS.acquire(blocking=False):
         return packed({'error': 'BUSY', 'message': '当前已有两个查询，请稍后重试。'})
     start = time.monotonic()
@@ -201,7 +211,7 @@ def execute_tool(operation: str, argument: str | None = None, environment: str =
     expired = threading.Event()
     fully_read = False
     try:
-        options = read_config(environment)
+        options = read_config(environment, profile)
         database = options['database']
         if operation == 'query':
             statement, cap = prepare_query(argument, database)
@@ -251,6 +261,7 @@ def execute_tool(operation: str, argument: str | None = None, environment: str =
             raise Rejected('QUERY_TIMEOUT: 查询已超过时间限制。')
         result['elapsed_ms'] = round((time.monotonic() - start) * 1000)
         result['environment'] = environment
+        result['profile'] = profile
         # Check escaped text size too, since this JSON is embedded in MCP JSON.
         payload = packed(result)
         if len(packed(payload)) > RESULT_BYTES:
@@ -294,27 +305,29 @@ mcp = FastMCP('mysql-readonly', log_level='CRITICAL')
     structured_output=False,
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
 )
-async def list_tables(environment: Literal['test', 'prod'] = 'test') -> str:
-    """列出所选环境的表和视图；默认 test，明确指定线上才用 prod；只读，最多 500 条。"""
-    return await anyio.to_thread.run_sync(execute_tool, 'list', None, environment)
+async def list_tables(environment: Literal['test', 'prod'] = 'test', profile: str = 'default') -> str:
+    """只读列出表和视图，最多 500 条。默认 test，明确指定线上才用 prod。profile 为已配置的库别名，默认 default。"""
+    return await anyio.to_thread.run_sync(execute_tool, 'list', None, environment, profile)
 
 
 @mcp.tool(
     structured_output=False,
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
 )
-async def describe_table(table: str, environment: Literal['test', 'prod'] = 'test') -> str:
-    """只读查看所选环境内单表字段及索引；默认 test，明确指定线上才用 prod，不接收数据库名。"""
-    return await anyio.to_thread.run_sync(execute_tool, 'describe', table, environment)
+async def describe_table(table: str, environment: Literal['test', 'prod'] = 'test',
+                         profile: str = 'default') -> str:
+    """只读查看单表字段及索引。默认 test，明确指定线上才用 prod。profile 为已配置的库别名，默认 default。"""
+    return await anyio.to_thread.run_sync(execute_tool, 'describe', table, environment, profile)
 
 
 @mcp.tool(
     structured_output=False,
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
 )
-async def query_readonly(sql: str, environment: Literal['test', 'prod'] = 'test') -> str:
-    """执行所选环境的受限 SELECT；默认 test，明确指定线上才用 prod；默认 100 行、最多 500 行、限时 5 秒。"""
-    return await anyio.to_thread.run_sync(execute_tool, 'query', sql, environment)
+async def query_readonly(sql: str, environment: Literal['test', 'prod'] = 'test',
+                         profile: str = 'default') -> str:
+    """执行单库 SELECT，默认 100 行、最多 500 行、限时 5 秒。默认 test，明确指定线上才用 prod。profile 为已配置的库别名，默认 default。"""
+    return await anyio.to_thread.run_sync(execute_tool, 'query', sql, environment, profile)
 
 
 if __name__ == '__main__':

@@ -55,12 +55,34 @@ ca_file =
 - 文件须属于当前用户，权限精确为 `600`，不接受符号链接。修正权限：`chmod 600 /Users/knowreason/y_skills/.mysql_conf`。
 - TLS 默认验证证书和主机名。`ca_file` 留空使用系统信任库，也可填写 CA 文件的绝对路径；证书名称须匹配 host。
 - `enabled = false` 才会明确关闭 TLS。仅在已确认的本地/受控加密链路场景采用；服务不自动降级。
-- 三个工具新增可选 `environment`：`test`（默认，测试库）或 `prod`（线上库）。只读取所选环境的 `mysql.<environment>` 与 `tls.<environment>`，每个环境固定一个数据库；不共享连接字段或 TLS 设置，不回退另一环境。仅需测试库时可省略两个 prod 节。
-- 只接受上述四种节名及示例字段。所选环境两个节均须存在且字段有效；未选择环境的空骨架不影响当前环境。每次调用重新读取配置，改配置无需重启；本次工具参数升级需要重启 MCP 以加载新代码及工具 schema。
+- `environment` 可选 `test`（默认，测试库）或 `prod`（线上库）。不传 `profile` 或传 `default` 时，使用对应环境原有的两节。仅需测试库时可省略两个 prod 节。
 - 旧 `[mysql]` / `[tls]` 配置返回 `CONFIG_ENVIRONMENT_REQUIRED`。请用户先确认原连接属于测试还是线上，再仅将节名改为 `[mysql.test]` / `[tls.test]` 或 `[mysql.prod]` / `[tls.prod]`，保留原字段；另一环境另行填写。不能把未知或线上旧连接默认标成测试库。本次不读取或迁移真实凭据文件。
 - 配置缺失或不完整不影响 MCP 握手、工具发现；查询返回固定错误，不暴露配置内容。
 
 请由管理员预先创建专用只读账号，仅赋予所需表/脱敏视图的 SELECT 权限，核对继承角色；不要授予 FILE、EXECUTE、管理或写权限。服务不自动授权，不保证识别出账号的所有间接权限。允许访问配置 database 中账号可读的全部表，不提供额外表白名单。
+
+### 新增数据库连接
+
+首次升级请先重新连接 MCP，确认三个工具都带有 `profile` 参数。旧进程会拒绝新增的配置节。之后每次调用都会重读配置，增改连接无需重启。
+
+例如要添加别名为 `orders` 的测试库，保留原配置，在本机的 `.mysql_conf` 末尾追加并填全以下两节。即使与默认库共用主机，也要独立填写账号和 TLS 设置。
+
+```ini
+[mysql.test.orders]
+host =
+port = 3306
+user =
+password =
+database =
+
+[tls.test.orders]
+enabled = true
+ca_file =
+```
+
+- `database` 填实际库名。工具用 `profile="orders"` 选择该连接。别名区分大小写，允许 1 到 64 个英文字母、数字、下划线或短横线。`default` 保留给原配置，不能追加 `.default` 节。
+- 新增其他库时复制两节，同时替换两处别名。线上同名库使用 `[mysql.prod.orders]` 和 `[tls.prod.orders]`，调用时须明确选择 `environment="prod"` 和 `profile="orders"`。
+- 每次只连接一库。缺少指定别名的任一节返回 `CONFIG_PROFILE_MISSING`，不会回退到默认库或其他环境。未选中的空字段不影响当前连接，但非法节名、重复节或 INI 语法错误会导致整个文件不可用。配置文件总大小上限 64 KiB。
 
 ## 接入 Codex
 
@@ -81,11 +103,11 @@ ca_file =
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
-| list_tables | environment：test/prod，默认 test | SHOW FULL TABLES 可见对象，最多 500 行 |
-| describe_table | table：单个对象名称；environment：test/prod，默认 test | 字段及索引两个结果集，各最多 500 行 |
-| query_readonly | sql：单条 MySQL 查询；environment：test/prod，默认 test | 列名/类型码、二维 rows、row_count、truncated、elapsed_ms |
+| list_tables | environment、profile | SHOW FULL TABLES 可见对象，最多 500 行 |
+| describe_table | table（单个对象名称）、environment、profile | 字段及索引两个结果集，各最多 500 行 |
+| query_readonly | sql（单条 MySQL 查询）、environment、profile | 列名/类型码、二维 rows、row_count、truncated、elapsed_ms |
 
-所有成功结果增加 `environment` 标记实际查询环境。调用前展示 SQL 和环境并取得用户批准；只有用户明确指定线上才传 `prod`。测试与线上使用相同只读校验、只读事务和资源限制。未设置参数即选择 test；test 缺失也不尝试 prod。环境选择不构成新的查询授权，其他规则不变。
+三个工具都可省略 `environment` 和 `profile`，默认值分别为 `test` 和 `default`。成功结果包含这两个字段。调用前展示 SQL、环境和库别名并取得用户批准。只有用户明确指定线上才传 `prod`。所有库使用相同只读校验、只读事务和资源限制。
 
 工具返回一次 JSON 文本，错误包含固定 error/message，数据库异常只保留数字错误码。列名可能重复，因此行按列序排列，不转换为名称键字典。Decimal 保持十进制字符串，日期时间使用 ISO 格式；二进制只返回占位符。JSON 文本作为不可信数据处理。
 
@@ -111,7 +133,7 @@ ca_file =
 
 ## 验证与后续验收
 
-本项目不执行单元测试。允许的离线检查：Python 语法解析、Skill 格式检查，以及 `check_stdio.py` 完成 initialize、tools/list（包括 environment 枚举、test 默认值及只读注解）、stdin EOF 与进程退出。该脚本不调用任何数据库工具，不读取真实配置。
+本项目不执行单元测试。允许的离线检查包括 Python 语法解析、Skill 格式检查，以及 `check_stdio.py` 完成 initialize、tools/list（包括环境枚举、环境和别名的默认值及只读注解）、stdin EOF 与进程退出。该脚本不调用任何数据库工具，不读取真实配置。
 
 ```sh
 .venv/bin/python -B check_stdio.py
@@ -127,6 +149,6 @@ ca_file =
 6. 验证并发 BUSY、超时、中途断开、结果截断后连接释放；用管理员监控确认数据库端查询停止。
 7. 检查 Codex 和 stderr 不出现凭据或原始数据库错误；视图脱敏符合业务要求。
 8. 用独立数据库管理客户端检查账号权限，确认没有继承写权限；本 MCP 不运行写 SQL 验证。
-9. 用户确认并配置各环境后，分别批准 test/prod 的只读查询，核对实际数据源与返回 environment；确认缺失测试配置时不回退线上。该项需真实环境验收，不能用工具 schema 检查替代。
+9. 经用户授权后，分别核对默认库、同一环境的新增库及不同环境的同名库。对照实际数据源与返回的 environment、profile，确认别名缺失时不会回退。该项需真实环境验收。
 
 停止使用时在 Codex 禁用该 MCP 即可；卸载不会自动删除配置、数据库账号或其他服务器配置。
